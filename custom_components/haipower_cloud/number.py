@@ -1,5 +1,6 @@
 """Number platform for HaiPower Cloud / Sandisolar integration."""
 import logging
+import math
 from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
@@ -425,6 +426,14 @@ class AohaiGenericNumberEntity(CoordinatorEntity[AohaiDataUpdateCoordinator], Nu
 
     async def async_set_native_value(self, value: float) -> None:
         """Send setting update command to the inverter via cloud API."""
+        if (
+            not math.isfinite(value)
+            or value < self._attr_native_min_value
+            or value > self._attr_native_max_value
+        ):
+            raise HomeAssistantError(
+                f"Value {value} out of allowed range [{self._attr_native_min_value}, {self._attr_native_max_value}] for {self._attr_name}"
+            )
         raw_val = int(round(value * self._scale))
         _LOGGER.info("Setting %s to %s (raw parameter %s=%s)", self._attr_name, value, self._param, raw_val)
         try:

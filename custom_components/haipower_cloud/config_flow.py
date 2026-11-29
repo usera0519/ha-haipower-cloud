@@ -6,6 +6,11 @@ import voluptuous as vol
 
 from homeassistant import config_entries
 from homeassistant.core import callback
+from homeassistant.helpers.selector import (
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
 
 from .const import (
     DOMAIN,
@@ -24,6 +29,8 @@ from .api import AohaiApiClient, AohaiAuthError, AohaiApiError
 
 _LOGGER = logging.getLogger(__name__)
 
+PASSWORD_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+
 
 class AohaiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow for HaiPower Cloud."""
@@ -35,37 +42,37 @@ class AohaiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._username = None
         self._password = None
         self._devices = []
-        self._client = None
 
     async def _async_authenticate(
         self, username: str, password: str, fetch_devices: bool = False
-    ) -> tuple[AohaiApiClient | None, str | None]:
+    ) -> tuple[bool, str | None]:
         """Authenticate with HaiPower Cloud and optionally fetch device list."""
         client = AohaiApiClient(username, password)
         try:
             await self.hass.async_add_executor_job(client.login)
             if fetch_devices:
-                self._devices = await self.hass.async_add_executor_job(client.get_devices)
+                devices = await self.hass.async_add_executor_job(client.get_devices)
+                self._devices = [d for d in devices if isinstance(d, dict) and d.get("dsn")]
         except AohaiAuthError:
-            return None, "invalid_auth"
+            return False, "invalid_auth"
         except AohaiApiError:
-            return None, "cannot_connect"
+            return False, "cannot_connect"
         except Exception as ex:  # noqa: BLE001
             _LOGGER.exception("Unexpected error during login: %s", ex)
-            return None, "unknown"
+            return False, "unknown"
         finally:
             await self.hass.async_add_executor_job(client.close)
-        return client, None
+        return True, None
 
     async def async_step_user(self, user_input=None):
         """Handle the initial user login step."""
         errors = {}
 
         if user_input is not None:
-            self._username = user_input[CONF_USERNAME]
+            self._username = user_input[CONF_USERNAME].strip()
             self._password = user_input[CONF_PASSWORD]
 
-            self._client, error = await self._async_authenticate(
+            _, error = await self._async_authenticate(
                 self._username, self._password, fetch_devices=True
             )
             if error:
@@ -77,7 +84,7 @@ class AohaiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         schema = vol.Schema({
             vol.Required(CONF_USERNAME): str,
-            vol.Required(CONF_PASSWORD): str,
+            vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
         })
 
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
@@ -159,7 +166,7 @@ class AohaiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         current_username = reauth_entry.data.get(CONF_USERNAME, "")
 
         if user_input is not None:
-            new_username = user_input.get(CONF_USERNAME, current_username)
+            new_username = user_input.get(CONF_USERNAME, current_username).strip()
             new_password = user_input[CONF_PASSWORD]
 
             _, error = await self._async_authenticate(
@@ -192,7 +199,7 @@ class AohaiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         schema = vol.Schema({
             vol.Required(CONF_USERNAME, default=current_username): str,
-            vol.Required(CONF_PASSWORD): str,
+            vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
         })
 
         return self.async_show_form(
