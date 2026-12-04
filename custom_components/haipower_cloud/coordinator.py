@@ -108,33 +108,99 @@ class AohaiDataUpdateCoordinator(DataUpdateCoordinator):
             # Perform real-time derived calculations
             now = datetime.datetime.now()
             sf = self._safe_float
+            inv_data = detailed_info["invData"]
+            inv_info = detailed_info["invInfo"]
 
-            # 1. Currents & Apparent Power
-            vpv1 = sf(device_info.get("vpv1"))
-            ppv1 = sf(device_info.get("ppv1"))
-            pv1_current = round(ppv1 / vpv1, 2) if vpv1 > 10.0 else 0.0
+            # 1. Power values normalized to Watts (deviceInfo flow fields & pcharge/pdischarge are in kW;
+            #    invData string/phase/EPS/grid/generator fields are in W; extraACPowertogrid is in W).
+            pv1_power = sf(inv_data.get("ppv1")) if inv_data.get("ppv1") is not None else sf(device_info.get("ppv1"))
+            pv2_power = sf(inv_data.get("ppv2")) if inv_data.get("ppv2") is not None else sf(device_info.get("ppv2"))
+            if any(inv_data.get(f"ppv{i}") is not None for i in range(1, 17)):
+                pv_from_strings = sum(sf(inv_data.get(f"ppv{i}")) for i in range(1, 17))
+            else:
+                pv_from_strings = pv1_power + pv2_power
 
-            vpv2 = sf(device_info.get("vpv2"))
-            ppv2 = sf(device_info.get("ppv2"))
-            pv2_current = round(ppv2 / vpv2, 2) if vpv2 > 10.0 else 0.0
+            if pv_from_strings > 0.0:
+                pv_total = round(pv_from_strings, 1)
+            else:
+                # Fall back to deviceInfo kW total (ppvAll or pvPower) scaled to Watts
+                pv_kw = sf(device_info.get("ppvAll")) if device_info.get("ppvAll") is not None else sf(device_info.get("pvPower"))
+                pv_total = round(pv_kw * 1000.0, 1)
 
-            vac1 = sf(device_info.get("vac1"))
-            p_grid = abs(sf(device_info.get("pactogridtotal")))
-            grid_current = round(p_grid / vac1, 2) if vac1 > 50.0 else 0.0
+            # Battery charge / discharge power are in kW in both invData (3 decimals) and deviceInfo (2 decimals)
+            pcharge_kw = sf(inv_data.get("pcharge")) if inv_data.get("pcharge") is not None else sf(device_info.get("pcharge"))
+            pdischarge_kw = sf(inv_data.get("pdischarge")) if inv_data.get("pdischarge") is not None else sf(device_info.get("pdischarge"))
+            pcharge = round(pcharge_kw * 1000.0, 1)
+            pdischarge = round(pdischarge_kw * 1000.0, 1)
+            net_battery_power = round(pcharge - pdischarge, 1)
 
-            eps_power = sf(device_info.get("epsPower"))
-            v_eps = vac1 if vac1 > 50.0 else 230.0
-            eps_current = round(eps_power / v_eps, 2)
-            eps_apparent_power = round(eps_power * 1.05, 1)
+            # House load power (FlowView uses plocalLoadtotal for dtc 3000/3003, otherwise loadPower; both kW in deviceInfo)
+            dtc = device_info.get("dtc") or device_info.get("deviceType")
+            dev_type = device_info.get("type")
+            if dev_type == 3 and dtc in (3000, 3003):
+                load_kw = sf(device_info.get("plocalLoadtotal"))
+            else:
+                load_kw = sf(device_info.get("loadPower"))
+            load_power = round(load_kw * 1000.0, 1)
 
-            # 2. Moving Averages
-            pv_total = sf(device_info.get("pvPower") or device_info.get("ppvAll"))
-            pcharge = sf(device_info.get("pcharge"))
-            pdischarge = sf(device_info.get("pdischarge"))
-            net_battery_power = pcharge - pdischarge
-            load_power = sf(device_info.get("loadPower") or device_info.get("plocalLoadtotal"))
-            grid_signed = sf(device_info.get("pactogridtotal"))
+            # EPS active load power (invData epSActPac1..3 are in W; deviceInfo epsPower is in kW)
+            if any(inv_data.get(k) is not None for k in ("epSActPac1", "epSActPac2", "epSActPac3")):
+                eps_power = round(sum(abs(sf(inv_data.get(k))) for k in ("epSActPac1", "epSActPac2", "epSActPac3")), 1)
+            else:
+                eps_power = round(sf(device_info.get("epsPower")) * 1000.0, 1)
 
+            # Grid active net power (positive = import from grid, negative = export to grid; W in invData, kW in deviceInfo)
+            if inv_data.get("pactouserTotal") is not None or inv_data.get("pactogridtotal") is not None:
+                grid_signed = round(sf(inv_data.get("pactouserTotal")) - sf(inv_data.get("pactogridtotal")), 1)
+            else:
+                grid_signed = round((sf(device_info.get("pactouserTotal")) - sf(device_info.get("pactogridtotal"))) * 1000.0, 1)
+
+            # Generator active power (W in invData genAciveR/S/T, kW in deviceInfo genAcivePower)
+            if any(inv_data.get(k) is not None for k in ("genAciveR", "genAciveS", "genAciveT")):
+                gen_phase_r_power = round(sf(inv_data.get("genAciveR")), 1)
+                gen_active_power = round(sum(sf(inv_data.get(k)) for k in ("genAciveR", "genAciveS", "genAciveT")), 1)
+            else:
+                gen_phase_r_power = round(sf(device_info.get("genAciveR")) * 1000.0, 1)
+                gen_active_power = round(sf(device_info.get("genAcivePower")) * 1000.0, 1)
+
+            # Max inverter output power (W in invInfo.maxInvPower, kW in paramsInfo.maxInvPower)
+            if inv_info.get("maxInvPower") is not None:
+                max_inverter_power = round(sf(inv_info.get("maxInvPower")), 1)
+            else:
+                raw_max_inv = sf(params_info.get("maxInvPower"), 6.0)
+                max_inverter_power = round(raw_max_inv * 1000.0, 1) if 0 < raw_max_inv <= 100.0 else round(raw_max_inv, 1)
+
+            # CO2 reduction total (deviceInfo co2Total is in metric tonnes -> convert to kg)
+            co2_reduction_kg = round(sf(device_info.get("co2Total")) * 1000.0, 1)
+
+            # 2. Currents & Apparent Power
+            vpv1 = sf(inv_data.get("vpv1")) if inv_data.get("vpv1") is not None else sf(device_info.get("vpv1"))
+            if inv_data.get("pv1Curr") is not None:
+                pv1_current = round(sf(inv_data.get("pv1Curr")), 2)
+            else:
+                pv1_current = round(pv1_power / vpv1, 2) if vpv1 > 10.0 else 0.0
+
+            vpv2 = sf(inv_data.get("vpv2")) if inv_data.get("vpv2") is not None else sf(device_info.get("vpv2"))
+            if inv_data.get("pv2Curr") is not None:
+                pv2_current = round(sf(inv_data.get("pv2Curr")), 2)
+            else:
+                pv2_current = round(pv2_power / vpv2, 2) if vpv2 > 10.0 else 0.0
+
+            vac1 = sf(inv_data.get("vac1")) if inv_data.get("vac1") is not None else sf(device_info.get("vac1"))
+            if inv_data.get("iac1") is not None:
+                grid_current = round(sf(inv_data.get("iac1")), 2)
+            else:
+                grid_current = round(abs(grid_signed) / vac1, 2) if vac1 > 50.0 else 0.0
+
+            eps_vac1 = sf(inv_data.get("epSVac1")) if inv_data.get("epSVac1") is not None else (vac1 if vac1 > 50.0 else 230.0)
+            if inv_data.get("epSIac1") is not None:
+                eps_current = round(sf(inv_data.get("epSIac1")), 2)
+                eps_apparent_power = round(abs(eps_vac1 * eps_current), 1)
+            else:
+                eps_current = round(eps_power / eps_vac1, 2) if eps_vac1 > 50.0 else 0.0
+                eps_apparent_power = round(eps_power * 1.05, 1)
+
+            # 3. Moving Averages
             self.pv_history.append(pv_total)
             self.battery_history.append(net_battery_power)
             self.grid_history.append(grid_signed)
@@ -147,8 +213,8 @@ class AohaiDataUpdateCoordinator(DataUpdateCoordinator):
             avg_eps = round(sum(self.eps_history) / len(self.eps_history), 1) if self.eps_history else eps_power
             avg_load = round(sum(self.load_history) / len(self.load_history), 1) if self.load_history else load_power
 
-            # 3. SOC Speed & Power Speed
-            soc = sf(device_info.get("soc"))
+            # 4. SOC Speed & Power Speed
+            soc = sf(inv_data.get("soC")) if inv_data.get("soC") is not None else sf(device_info.get("soc"))
             if self.last_soc is not None and self.last_soc_time is not None:
                 dt_h = (now - self.last_soc_time).total_seconds() / 3600.0
                 if dt_h >= (10.0 / 3600.0):  # update if >= 10s elapsed
@@ -163,11 +229,10 @@ class AohaiDataUpdateCoordinator(DataUpdateCoordinator):
                 self.last_soc_time = now
                 self.last_battery_power = net_battery_power
 
-            # 4. Battery Charge ETA
-            inv_data = detailed_info["invData"]
+            # 5. Battery Charge ETA
             capacity_ah = sf(inv_data.get("bmSGaugeFCC"), 100.0) or 100.0
-            vbat = sf(device_info.get("vbat") or inv_data.get("vbat"), 51.2)
-            if vbat < 30.0:
+            vbat = sf(inv_data.get("vbat") if inv_data.get("vbat") is not None else device_info.get("vbat"), 51.2)
+            if vbat < 10.0:
                 vbat = 51.2
 
             eta_text = "Standby"
@@ -192,6 +257,18 @@ class AohaiDataUpdateCoordinator(DataUpdateCoordinator):
                 eta_text = "Full (100%)"
 
             calculated = {
+                "pv_total_power": pv_total,
+                "pv1_power": pv1_power,
+                "pv2_power": pv2_power,
+                "battery_charging_power": pcharge,
+                "battery_discharging_power": pdischarge,
+                "house_load_power": load_power,
+                "eps_output_power": eps_power,
+                "grid_active_power": grid_signed,
+                "generator_active_power": gen_active_power,
+                "generator_phase_r_power": gen_phase_r_power,
+                "max_inverter_power": max_inverter_power,
+                "co2_reduction_kg": co2_reduction_kg,
                 "pv1_current": pv1_current,
                 "pv2_current": pv2_current,
                 "grid_current": grid_current,

@@ -97,13 +97,27 @@ def _get_battery_priority(data: dict) -> str:
     p = data.get("details", {}).get("invData", {}).get("priority")
     return BATTERY_PRIORITY_MAP.get(p, f"Priority {p}" if p is not None else "Load Priority")
 
+def _inv_or_telem(data: dict, key: str, telem_key: str | None = None, default: Any = 0.0) -> Any:
+    """Return invData[key] when present (even if 0.0), else telemetry fallback."""
+    val = data.get("details", {}).get("invData", {}).get(key)
+    if val is not None:
+        return val
+    tval = data.get("telemetry", {}).get(telem_key or key)
+    return tval if tval is not None else default
+
 def _get_battery_status(data: dict) -> str:
-    inv_data = data.get("details", {}).get("invData", {})
-    pcharge = inv_data.get("pcharge") or data.get("telemetry", {}).get("pcharge", 0.0)
-    pdischarge = inv_data.get("pdischarge") or data.get("telemetry", {}).get("pdischarge", 0.0)
+    calc = data.get("calculated", {})
+    if "battery_charging_power" in calc or "battery_discharging_power" in calc:
+        pcharge = calc.get("battery_charging_power", 0.0)
+        pdischarge = calc.get("battery_discharging_power", 0.0)
+        scale = 1.0
+    else:
+        pcharge = _inv_or_telem(data, "pcharge", default=0.0)
+        pdischarge = _inv_or_telem(data, "pdischarge", default=0.0)
+        scale = 1000.0
     try:
-        pcharge_val = float(pcharge)
-        pdischarge_val = float(pdischarge)
+        pcharge_val = float(pcharge) * scale
+        pdischarge_val = float(pdischarge) * scale
     except (ValueError, TypeError):
         return "Standby"
     if pcharge_val > 15.0:
@@ -122,10 +136,11 @@ def _get_work_time_attrs(data: Any) -> dict[str, Any]:
     time_total = data.get("details", {}).get("invData", {}).get("timeTotal")
     if time_total is not None:
         try:
+            # invData.timeTotal counts 30-second units (half-minutes)
             val = float(time_total)
             return {
-                "total_minutes": int(val),
-                "total_hours": round(val / 60.0, 1),
+                "total_minutes": int(round(val / 2.0)),
+                "total_hours": round(val / 120.0, 1),
             }
         except (ValueError, TypeError):
             pass
@@ -204,7 +219,7 @@ SENSOR_TYPES: tuple[AohaiSensorEntityDescription, ...] = (
         key="device_model",
         name="Device Model",
         icon="mdi:solar-power",
-        value_fn=lambda data: data.get("details", {}).get("invInfo", {}).get("module") or "Unknown",
+        value_fn=lambda data: data.get("details", {}).get("invInfo", {}).get("deviceType2") or "Unknown",
         is_basic=False,
     ),
     AohaiSensorEntityDescription(
@@ -218,7 +233,7 @@ SENSOR_TYPES: tuple[AohaiSensorEntityDescription, ...] = (
         key="hardware_mode_code",
         name="Hardware Mode Code",
         icon="mdi:chip",
-        value_fn=lambda data: data.get("details", {}).get("invInfo", {}).get("deviceType2", "Unknown"),
+        value_fn=lambda data: data.get("details", {}).get("invInfo", {}).get("module") or "Unknown",
         is_basic=False,
     ),
     AohaiSensorEntityDescription(
@@ -232,14 +247,14 @@ SENSOR_TYPES: tuple[AohaiSensorEntityDescription, ...] = (
         key="dsp_version",
         name="DSP Software Version",
         icon="mdi:cpu-64-bit",
-        value_fn=lambda data: data.get("details", {}).get("invInfo", {}).get("fwversion") or "Unknown",
+        value_fn=lambda data: data.get("details", {}).get("invInfo", {}).get("fwName") or "Unknown",
         is_basic=False,
     ),
     AohaiSensorEntityDescription(
         key="firmware_version",
         name="Firmware Version",
         icon="mdi:tag-outline",
-        value_fn=lambda data: data.get("details", {}).get("invInfo", {}).get("fwName") or "Unknown",
+        value_fn=lambda data: data.get("details", {}).get("invInfo", {}).get("fwversion") or "Unknown",
         is_basic=False,
     ),
     AohaiSensorEntityDescription(
@@ -281,7 +296,8 @@ SENSOR_TYPES: tuple[AohaiSensorEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfElectricPotential.VOLT,
         device_class=SensorDeviceClass.VOLTAGE,
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda data: data.get("details", {}).get("invData", {}).get("vbat") or data.get("telemetry", {}).get("vbat", 0.0),
+        suggested_display_precision=1,
+        value_fn=lambda data: _inv_or_telem(data, "vbat", default=0.0),
         is_basic=True,
     ),
     AohaiSensorEntityDescription(
@@ -290,7 +306,8 @@ SENSOR_TYPES: tuple[AohaiSensorEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
         device_class=SensorDeviceClass.CURRENT,
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda data: data.get("details", {}).get("invData", {}).get("bmSBatteryCurr") or data.get("telemetry", {}).get("bmSBatteryCurr", 0.0),
+        suggested_display_precision=2,
+        value_fn=lambda data: _inv_or_telem(data, "bmSBatteryCurr", default=0.0),
         is_basic=True,
     ),
     AohaiSensorEntityDescription(
@@ -352,6 +369,7 @@ SENSOR_TYPES: tuple[AohaiSensorEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfElectricPotential.VOLT,
         device_class=SensorDeviceClass.VOLTAGE,
         state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
         value_fn=lambda data: data.get("details", {}).get("invData", {}).get("bmSConstantVolt", 0.0),
         is_basic=False,
     ),
@@ -397,7 +415,7 @@ SENSOR_TYPES: tuple[AohaiSensorEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda data: data.get("telemetry", {}).get("pvPower") or data.get("telemetry", {}).get("ppvAll", 0.0),
+        value_fn=lambda data: data.get("calculated", {}).get("pv_total_power", 0.0),
         is_basic=True,
     ),
     AohaiSensorEntityDescription(
@@ -406,7 +424,7 @@ SENSOR_TYPES: tuple[AohaiSensorEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda data: data.get("telemetry", {}).get("loadPower") or data.get("telemetry", {}).get("plocalLoadtotal", 0.0),
+        value_fn=lambda data: data.get("calculated", {}).get("house_load_power", 0.0),
         is_basic=True,
     ),
     AohaiSensorEntityDescription(
@@ -415,7 +433,7 @@ SENSOR_TYPES: tuple[AohaiSensorEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda data: data.get("telemetry", {}).get("epsPower") or data.get("telemetry", {}).get("epSActPac1", 0.0),
+        value_fn=lambda data: data.get("calculated", {}).get("eps_output_power", 0.0),
         is_basic=True,
     ),
     AohaiSensorEntityDescription(
@@ -424,7 +442,7 @@ SENSOR_TYPES: tuple[AohaiSensorEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda data: data.get("telemetry", {}).get("pcharge", 0.0),
+        value_fn=lambda data: data.get("calculated", {}).get("battery_charging_power", 0.0),
         is_basic=True,
     ),
     AohaiSensorEntityDescription(
@@ -433,7 +451,7 @@ SENSOR_TYPES: tuple[AohaiSensorEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda data: data.get("telemetry", {}).get("pdischarge", 0.0),
+        value_fn=lambda data: data.get("calculated", {}).get("battery_discharging_power", 0.0),
         is_basic=True,
     ),
     AohaiSensorEntityDescription(
@@ -442,7 +460,7 @@ SENSOR_TYPES: tuple[AohaiSensorEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda data: data.get("telemetry", {}).get("pactogridtotal", 0.0),
+        value_fn=lambda data: data.get("calculated", {}).get("grid_active_power", 0.0),
         is_basic=True,
     ),
     AohaiSensorEntityDescription(
@@ -460,7 +478,7 @@ SENSOR_TYPES: tuple[AohaiSensorEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda data: data.get("telemetry", {}).get("genAcivePower", 0.0),
+        value_fn=lambda data: data.get("calculated", {}).get("generator_active_power", 0.0),
         is_basic=True,
     ),
     AohaiSensorEntityDescription(
@@ -469,7 +487,7 @@ SENSOR_TYPES: tuple[AohaiSensorEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda data: data.get("telemetry", {}).get("genAciveR", 0.0),
+        value_fn=lambda data: data.get("calculated", {}).get("generator_phase_r_power", 0.0),
         is_basic=False,
     ),
 
@@ -482,7 +500,8 @@ SENSOR_TYPES: tuple[AohaiSensorEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfElectricPotential.VOLT,
         device_class=SensorDeviceClass.VOLTAGE,
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda data: data.get("telemetry", {}).get("vpv1", 0.0),
+        suggested_display_precision=1,
+        value_fn=lambda data: _inv_or_telem(data, "vpv1", default=0.0),
         is_basic=True,
     ),
     AohaiSensorEntityDescription(
@@ -491,7 +510,7 @@ SENSOR_TYPES: tuple[AohaiSensorEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda data: data.get("telemetry", {}).get("ppv1", 0.0),
+        value_fn=lambda data: data.get("calculated", {}).get("pv1_power", 0.0),
         is_basic=True,
     ),
     AohaiSensorEntityDescription(
@@ -509,7 +528,8 @@ SENSOR_TYPES: tuple[AohaiSensorEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfElectricPotential.VOLT,
         device_class=SensorDeviceClass.VOLTAGE,
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda data: data.get("telemetry", {}).get("vpv2", 0.0),
+        suggested_display_precision=1,
+        value_fn=lambda data: _inv_or_telem(data, "vpv2", default=0.0),
         is_basic=True,
     ),
     AohaiSensorEntityDescription(
@@ -518,7 +538,7 @@ SENSOR_TYPES: tuple[AohaiSensorEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda data: data.get("telemetry", {}).get("ppv2", 0.0),
+        value_fn=lambda data: data.get("calculated", {}).get("pv2_power", 0.0),
         is_basic=True,
     ),
     AohaiSensorEntityDescription(
@@ -536,7 +556,8 @@ SENSOR_TYPES: tuple[AohaiSensorEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfElectricPotential.VOLT,
         device_class=SensorDeviceClass.VOLTAGE,
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda data: data.get("telemetry", {}).get("vac1", 0.0),
+        suggested_display_precision=1,
+        value_fn=lambda data: _inv_or_telem(data, "vac1", default=0.0),
         is_basic=True,
     ),
     AohaiSensorEntityDescription(
@@ -572,7 +593,8 @@ SENSOR_TYPES: tuple[AohaiSensorEntityDescription, ...] = (
         native_unit_of_measurement=UnitOfFrequency.HERTZ,
         device_class=SensorDeviceClass.FREQUENCY,
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda data: data.get("telemetry", {}).get("fac", 50.0),
+        suggested_display_precision=1,
+        value_fn=lambda data: _inv_or_telem(data, "fac", default=0.0),
         is_basic=True,
     ),
     AohaiSensorEntityDescription(
@@ -855,7 +877,7 @@ SENSOR_TYPES: tuple[AohaiSensorEntityDescription, ...] = (
         name="Inverter Max Output Power",
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
-        value_fn=lambda data: data.get("params", {}).get("maxInvPower", 6000.0),
+        value_fn=lambda data: data.get("calculated", {}).get("max_inverter_power", 6000.0),
         is_basic=False,
     ),
     AohaiSensorEntityDescription(
@@ -889,7 +911,7 @@ SENSOR_TYPES: tuple[AohaiSensorEntityDescription, ...] = (
         native_unit_of_measurement="kg",
         icon="mdi:molecule-co2",
         state_class=SensorStateClass.TOTAL_INCREASING,
-        value_fn=lambda data: data.get("telemetry", {}).get("co2Total", 0.0),
+        value_fn=lambda data: data.get("calculated", {}).get("co2_reduction_kg", 0.0),
         is_basic=False,
     ),
     AohaiSensorEntityDescription(

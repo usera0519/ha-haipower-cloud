@@ -284,21 +284,21 @@ Based on the 18 official technical manuals located in the `manuals/` directory, 
 * **`Over-Voltage Disconnect`** (`batHighVoltDisConPoint`): High voltage cutoff protecting electronics (50.0V to 62.0V).
 
 #### Battery SOC Thresholds:
-* **`On-Grid Discharge Cutoff SOC`** (`gridFirstStopSOC`): When grid is connected, battery discharge stops at this SOC level (10% to 90%).
+* **`On-Grid Discharge Cutoff SOC`** (`gridFirstStopSOC`): When grid is connected, battery discharge stops at this SOC level (10% to 100%).
 * **`On-Grid Recovery SOC`** (`ubOPRecoverDischargeSOC`): SOC required before resuming discharge to grid loads (20% to 100%).
-* **`Off-Grid Discharge Cutoff SOC`** (`offLineLoadFirstStopSoc`): In off-grid mode, emergency reserve cutoff (5% to 90%).
+* **`Off-Grid Discharge Cutoff SOC`** (`offLineLoadFirstStopSoc`): In off-grid mode, emergency reserve cutoff (5% to 100%).
 * **`Off-Grid Recovery SOC`** (`ubOffGridRecoverDischargeSOC`): SOC required to restart off-grid EPS loads (10% to 100%).
-* **`Charging Cutoff SOC`** (`batFirststopSOC`): Target SOC where bulk charging terminates (50% to 100%).
+* **`Charging Cutoff SOC`** (`batFirststopSOC`): Target SOC where bulk charging terminates (10% to 100%).
 
 #### Secondary / Smart Load Settings:
 * **`Smart Load Cutoff SOC`** (`ubSecondLoadDisConSOC`): SOC threshold to disconnect secondary loads (10% to 100%).
 * **`Smart Load Cutoff Voltage`** (`nonCriticlLoad_BatDisConVolt`): Battery voltage to disconnect secondary loads (42.0V to 54.0V).
-* **`Smart Load Recovery SOC`** (`nonCriticlLoadRecorveSOC`): SOC required to re-enable smart load output (10% to 100%).
+* **`Smart Load Recovery SOC`** (`nonCriticlLoadRecorveSOC`): SOC required to re-enable smart load output (0% to 100%, `0` disables).
 * **`Smart Load Recovery Voltage`** (`nonCriticlLoadRecorveVol`): Voltage required to re-enable smart load output (42.0V to 56.0V).
 
 #### Grid & Power Rate Controls:
 * **`Anti-Reverse Grid Compensation`** (`uwGridPowerCompensation`): Offset buffer (0W to 500W) to guarantee zero export.
-* **`Active Power Rate Limit`** (`activePRate`): Inverter active power curtailment percentage (1% to 100%).
+* **`Active Power Rate Limit`** (`activePRate`): Inverter active power curtailment percentage (0% to 100%).
 
 ---
 
