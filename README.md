@@ -82,7 +82,7 @@ Based on an engineering analysis of 18 technical manuals, the HaiPower Cloud pla
 ## ⚡ Key Capabilities
 
 * **100% Cloud-Native:** Works via Wi-Fi logger directly through `eu.aohaidigitalpower.com`. No Modbus RS485 converter or custom hardware required.
-* **Automatic Captcha Resolution:** Authentication verification tokens are decoded automatically in the background—no manual captcha input.
+* **Automatic Captcha Resolution:** The login verification code is read from its image automatically in the background—no manual captcha input.
 * **Model Profile & Entity Exposure Modes:**
   * **Auto-Detect Model (Recommended):** Inspects the inverter hardware type string reported by the cloud (e.g. `AO-6KSL-G3`, `SD-PRO-EU 6.5K`, `HSC-6K1P-BL`) and automatically selects the optimal profile. Unrecognized models safely fall back to **Read-Only Mode** (sensors only, no configuration writes) and log a warning so the model can be reported.
   * **Manual Group Selection:** Manually pick any of the 6 functional groups.

@@ -1,11 +1,11 @@
 """API Client for Aohai Digital Power / HaiPower platform."""
 import logging
-import base64
-import json
 import hashlib
 import threading
 import time
 import requests
+
+from .captcha import read_code
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -54,37 +54,31 @@ class AohaiApiClient:
             _LOGGER.debug("Attempting login to HaiPower Cloud platform")
             self._auth_failed = False
             try:
-                # 1. Request verification image & cookie
-                res = self.session.get(f"{BASE_URL}/auth/getCode", timeout=15)
-                res.raise_for_status()
-                cookie_check_code = self.session.cookies.get("cookie_check_code")
-                if not cookie_check_code:
-                    raise AohaiApiError("Failed to obtain verification cookie from server")
-
-                # 2. Extract captcha code from the JWT payload
-                parts = cookie_check_code.split(".")
-                if len(parts) < 2:
-                    raise AohaiApiError("Invalid cookie_check_code format")
-
-                payload_b64 = parts[1] + "=="
-                payload_str = base64.urlsafe_b64decode(payload_b64.encode("utf-8")).decode("utf-8")
-                payload = json.loads(payload_str)
-                code_val = payload.get("user_id")
-
-                if not code_val:
-                    raise AohaiApiError("Verification code not found in server response")
-
-                # 3. Post login
-                login_data = {
-                    "code": str(code_val),
-                    "password": self.password_hash,
-                    "userName": self.username
-                }
-                login_res = self.session.post(f"{BASE_URL}/auth/doLogin", data=login_data, timeout=15)
-                login_res.raise_for_status()
-                resp_json = login_res.json()
-                if not isinstance(resp_json, dict):
-                    raise AohaiApiError("Unexpected non-object login response from server")
+                # The cookie_check_code cookie is encrypted, so the code is read from the image.
+                # A wrong code is rejected before the password check, so only that is retried.
+                for attempt in range(3):
+                    res = self.session.get(f"{BASE_URL}/auth/getCode", timeout=15)
+                    res.raise_for_status()
+                    login_data = {
+                        "code": read_code(res.content),
+                        "password": self.password_hash,
+                        "userName": self.username
+                    }
+                    login_res = self.session.post(
+                        f"{BASE_URL}/auth/doLogin",
+                        data=login_data,
+                        headers={"Accept-Language": "en"},
+                        timeout=15,
+                    )
+                    login_res.raise_for_status()
+                    resp_json = login_res.json()
+                    if not isinstance(resp_json, dict):
+                        raise AohaiApiError("Unexpected non-object login response from server")
+                    if "verification code" not in str(resp_json.get("msg", "")).lower():
+                        break
+                    _LOGGER.debug("Login code misread, attempt %s of 3", attempt + 1)
+                else:
+                    raise AohaiApiError("Login code was not accepted after 3 attempts")
 
                 if resp_json.get("code") != 200:
                     self.token = None
