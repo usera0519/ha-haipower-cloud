@@ -22,7 +22,7 @@ class AohaiAuthError(AohaiApiError):
 class AohaiApiClient:
     """Client for communicating with eu.aohaidigitalpower.com."""
 
-    def __init__(self, username, password):
+    def __init__(self, username, password, base_url=BASE_URL):
         self.username = username
         # If password is already an MD5 hex string (32 chars hex), keep it, otherwise compute MD5
         if len(password) == 32 and all(c in "0123456789abcdefABCDEF" for c in password):
@@ -30,13 +30,22 @@ class AohaiApiClient:
         else:
             self.password_hash = hashlib.md5(password.encode("utf-8")).hexdigest()
 
+        normalized_url = (base_url or BASE_URL).strip().rstrip("/")
+        parsed_base = urlparse(normalized_url)
+        if parsed_base.scheme.lower() != "https" or not parsed_base.netloc:
+            normalized_url = BASE_URL
+        else:
+            normalized_url = f"https://{parsed_base.netloc}"
+
+        self.base_url = normalized_url
+        self._explicit_base_url = normalized_url != BASE_URL
+
         self.session = requests.Session()
         self.session.headers.update({
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
             "Accept": "application/json, text/plain, */*",
-            "Referer": f"{BASE_URL}/"
+            "Referer": f"{self.base_url}/"
         })
-        self.base_url = BASE_URL
         self.user_id = None
         self.token = None
         self.token_expiry = 0
@@ -77,8 +86,9 @@ class AohaiApiClient:
                 user_data = resp_json.get("data")
                 user_data = user_data if isinstance(user_data, dict) else {}
                 host_val = user_data.get("host")
-                if isinstance(host_val, str) and host_val.startswith("https://"):
+                if not self._explicit_base_url and isinstance(host_val, str) and host_val.startswith("https://"):
                     self.base_url = host_val.rstrip("/")
+                    self.session.headers["Referer"] = f"{self.base_url}/"
 
                 self.user_id = user_data.get("id")
                 token = (

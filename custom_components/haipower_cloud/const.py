@@ -1,5 +1,6 @@
 """Constants for the HaiPower Cloud / Sandisolar integration."""
 import logging
+from urllib.parse import urlparse
 
 _LOGGER = logging.getLogger(__name__)
 _LOGGED_UNKNOWN_MODELS: set[str] = set()
@@ -8,11 +9,48 @@ DOMAIN = "haipower_cloud"
 
 CONF_USERNAME = "username"
 CONF_PASSWORD = "password"
+CONF_SERVER_URL = "server_url"
+CONF_CUSTOM_SERVER_URL = "custom_server_url"
 CONF_DSN = "dsn"
 CONF_CSN = "csn"
 CONF_DEVICE_NAME = "device_name"
 CONF_SCAN_INTERVAL = "scan_interval"
 DEFAULT_SCAN_INTERVAL = 30
+
+SERVER_OPTION_CUSTOM = "custom"
+DEFAULT_SERVER_URL = "https://eu.aohaidigitalpower.com"
+
+SERVER_REGION_CHOICES = {
+    "https://eu.aohaidigitalpower.com": "Europe (eu.aohaidigitalpower.com)",
+    "https://cloud.aohaidigitalpower.com": "Global / Asia & Africa (cloud.aohaidigitalpower.com)",
+    "https://energy.genusinnovation.com": "India - Genus Innovation (energy.genusinnovation.com)",
+    SERVER_OPTION_CUSTOM: "Custom Server URL",
+}
+
+
+def resolve_server_url(
+    server_choice: str | None, custom_url: str | None = None
+) -> tuple[str | None, str | None]:
+    """Validate and normalize selected or custom HaiPower Cloud HTTPS base URL."""
+    choice = (server_choice or "").strip()
+    if choice == SERVER_OPTION_CUSTOM:
+        raw = (custom_url or "").strip().rstrip("/")
+        if not raw:
+            return None, "custom_url_required"
+    elif choice in SERVER_REGION_CHOICES:
+        return choice, None
+    elif choice:
+        raw = choice.rstrip("/")
+    else:
+        return DEFAULT_SERVER_URL, None
+
+    parsed = urlparse(raw)
+    if parsed.scheme.lower() != "https" or not parsed.netloc or any(ch.isspace() for ch in raw):
+        return None, "invalid_server_url"
+    if parsed.path not in ("", "/") or parsed.params or parsed.query or parsed.fragment:
+        return None, "invalid_server_url"
+
+    return f"https://{parsed.netloc}", None
 
 CONF_ENTITY_MODE = "entity_mode"
 

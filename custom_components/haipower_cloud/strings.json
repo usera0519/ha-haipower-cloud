@@ -3,10 +3,15 @@
     "step": {
       "user": {
         "title": "HaiPower Cloud - Account Login",
-        "description": "Enter your login credentials for the HaiPower platform (eu.aohaidigitalpower.com). The captcha verification code is resolved automatically without manual input.",
+        "description": "Select your HaiPower Cloud regional server (or choose Custom Server URL) and enter your account credentials.",
         "data": {
+          "server_url": "Cloud Server / Region",
+          "custom_server_url": "Custom Server URL (only if Custom is selected)",
           "username": "Email / Username",
           "password": "Password"
+        },
+        "data_description": {
+          "custom_server_url": "Optional HTTPS origin, e.g. https://cloud.aohaidigitalpower.com"
         }
       },
       "device": {
@@ -21,22 +26,43 @@
       },
       "reauth_confirm": {
         "title": "Reauthenticate HaiPower Cloud",
-        "description": "Authentication failed for {username}. Please enter your updated password for eu.aohaidigitalpower.com.",
+        "description": "Authentication failed for {username}. Verify the cloud server and enter your updated password.",
         "data": {
+          "server_url": "Cloud Server / Region",
+          "custom_server_url": "Custom Server URL (only if Custom is selected)",
           "username": "Email / Username",
           "password": "Password"
+        },
+        "data_description": {
+          "custom_server_url": "Optional HTTPS origin, e.g. https://cloud.aohaidigitalpower.com"
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure HaiPower Cloud",
+        "description": "Update the HaiPower Cloud server region, custom URL, or credentials for {username}. Leave password blank to keep the existing password.",
+        "data": {
+          "server_url": "Cloud Server / Region",
+          "custom_server_url": "Custom Server URL (only if Custom is selected)",
+          "username": "Email / Username",
+          "password": "Password (optional)"
+        },
+        "data_description": {
+          "custom_server_url": "Optional HTTPS origin, e.g. https://cloud.aohaidigitalpower.com"
         }
       }
     },
     "error": {
-      "invalid_auth": "Invalid username or password for eu.aohaidigitalpower.com.",
-      "cannot_connect": "Could not connect to eu.aohaidigitalpower.com cloud servers.",
+      "invalid_auth": "Invalid username or password for the selected HaiPower Cloud server.",
+      "cannot_connect": "Could not connect to the selected HaiPower Cloud server.",
+      "custom_url_required": "Enter a custom HTTPS server URL when Custom Server URL is selected.",
+      "invalid_server_url": "Enter a valid HTTPS server origin (e.g. https://cloud.aohaidigitalpower.com).",
       "no_devices_found": "No solar inverters found associated with this account.",
       "unknown": "Unexpected error occurred during authentication."
     },
     "abort": {
       "already_configured": "This inverter is already configured in Home Assistant.",
       "reauth_successful": "Re-authentication was successful.",
+      "reconfigure_successful": "Reconfiguration was successful.",
       "wrong_account": "This HaiPower Cloud account does not contain the configured inverter. Please reauthenticate with the original account."
     }
   },

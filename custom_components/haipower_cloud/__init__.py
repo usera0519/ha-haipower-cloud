@@ -9,6 +9,8 @@ from .const import (
     DOMAIN,
     CONF_USERNAME,
     CONF_PASSWORD,
+    CONF_SERVER_URL,
+    DEFAULT_SERVER_URL,
     CONF_DSN,
     CONF_CSN,
     CONF_DEVICE_NAME,
@@ -39,6 +41,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     username = entry.data[CONF_USERNAME]
     password = entry.data[CONF_PASSWORD]
+    server_url = entry.data.get(CONF_SERVER_URL, DEFAULT_SERVER_URL)
     dsn = entry.data[CONF_DSN]
     csn = entry.data.get(CONF_CSN, "")
     device_name = entry.data.get(CONF_DEVICE_NAME, entry.title or f"Inverter {dsn}")
@@ -47,7 +50,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     scan_interval = entry.options.get(CONF_SCAN_INTERVAL, entry.data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL))
     entity_mode = entry.options.get(CONF_ENTITY_MODE, entry.data.get(CONF_ENTITY_MODE, PROFILE_AUTO))
 
-    client = AohaiApiClient(username, password)
+    client = AohaiApiClient(username, password, base_url=server_url)
 
     # Initial login
     try:
