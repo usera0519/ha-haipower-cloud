@@ -1,10 +1,9 @@
 """API Client for Aohai Digital Power / HaiPower platform."""
 import logging
-import base64
-import json
 import hashlib
 import threading
 import time
+from urllib.parse import urlparse
 import requests
 
 _LOGGER = logging.getLogger(__name__)
@@ -37,6 +36,7 @@ class AohaiApiClient:
             "Accept": "application/json, text/plain, */*",
             "Referer": f"{BASE_URL}/"
         })
+        self.base_url = BASE_URL
         self.user_id = None
         self.token = None
         self.token_expiry = 0
@@ -49,38 +49,20 @@ class AohaiApiClient:
             self.session.close()
 
     def login(self):
-        """Authenticate with the Aohai platform using automatic captcha resolution."""
+        """Authenticate with the Aohai platform via /auth/appLogin."""
         with self._lock:
             _LOGGER.debug("Attempting login to HaiPower Cloud platform")
             self._auth_failed = False
             try:
-                # 1. Request verification image & cookie
-                res = self.session.get(f"{BASE_URL}/auth/getCode", timeout=15)
-                res.raise_for_status()
-                cookie_check_code = self.session.cookies.get("cookie_check_code")
-                if not cookie_check_code:
-                    raise AohaiApiError("Failed to obtain verification cookie from server")
-
-                # 2. Extract captcha code from the JWT payload
-                parts = cookie_check_code.split(".")
-                if len(parts) < 2:
-                    raise AohaiApiError("Invalid cookie_check_code format")
-
-                payload_b64 = parts[1] + "=="
-                payload_str = base64.urlsafe_b64decode(payload_b64.encode("utf-8")).decode("utf-8")
-                payload = json.loads(payload_str)
-                code_val = payload.get("user_id")
-
-                if not code_val:
-                    raise AohaiApiError("Verification code not found in server response")
-
-                # 3. Post login
                 login_data = {
-                    "code": str(code_val),
+                    "userName": self.username,
                     "password": self.password_hash,
-                    "userName": self.username
                 }
-                login_res = self.session.post(f"{BASE_URL}/auth/doLogin", data=login_data, timeout=15)
+                login_res = self.session.post(
+                    f"{self.base_url}/auth/appLogin",
+                    data=login_data,
+                    timeout=15,
+                )
                 login_res.raise_for_status()
                 resp_json = login_res.json()
                 if not isinstance(resp_json, dict):
@@ -94,12 +76,26 @@ class AohaiApiClient:
 
                 user_data = resp_json.get("data")
                 user_data = user_data if isinstance(user_data, dict) else {}
+                host_val = user_data.get("host")
+                if isinstance(host_val, str) and host_val.startswith("https://"):
+                    self.base_url = host_val.rstrip("/")
+
                 self.user_id = user_data.get("id")
-                self.token = self.session.cookies.get("AUTH_USER_TOKEN")
+                token = (
+                    login_res.headers.get("auth_token")
+                    or self.session.cookies.get("AUTH_USER_TOKEN")
+                    or user_data.get("token")
+                )
+                if not token:
+                    raise AohaiApiError("Authentication token missing in server response")
+
+                self.token = token
+                cookie_domain = urlparse(self.base_url).hostname or "eu.aohaidigitalpower.com"
+                self.session.cookies.set("AUTH_USER_TOKEN", token, domain=cookie_domain, path="/")
                 if self.user_id is not None:
                     self.session.headers["system_hid"] = str(self.user_id)
 
-                # Token is valid for 6 hours; schedule refresh after 5 hours
+                # Refresh proactively after 5 hours; _request_json also refreshes on 401/501
                 self.token_expiry = time.time() + (5 * 3600)
                 self._auth_failed = False
                 _LOGGER.info("Successfully logged into HaiPower Cloud")
@@ -146,7 +142,7 @@ class AohaiApiClient:
 
     def get_devices(self):
         """Fetch list of associated devices."""
-        url = f"{BASE_URL}/view/device/list"
+        url = f"{self.base_url}/view/device/list"
         data = self._request_json(
             "GET",
             url,
@@ -159,7 +155,7 @@ class AohaiApiClient:
 
     def get_device_info(self, dsn):
         """Fetch real-time telemetry and state for a device (/view/data/deviceInfo)."""
-        url = f"{BASE_URL}/view/data/deviceInfo"
+        url = f"{self.base_url}/view/data/deviceInfo"
         data = self._request_json(
             "GET", url, f"Failed to fetch device info for {dsn}", params={"dsn": dsn}
         )
@@ -168,7 +164,7 @@ class AohaiApiClient:
 
     def get_detailed_info(self, dsn):
         """Fetch detailed hardware and battery information (/view/device/info?sn=...)."""
-        url = f"{BASE_URL}/view/device/info"
+        url = f"{self.base_url}/view/device/info"
         try:
             data = self._request_json(
                 "GET", url, f"Failed to fetch detailed info for {dsn}", params={"sn": dsn}
@@ -184,7 +180,7 @@ class AohaiApiClient:
 
     def get_params_info(self, dsn):
         """Fetch settings and configuration parameters for a device."""
-        url = f"{BASE_URL}/view/device/paramsInfo"
+        url = f"{self.base_url}/view/device/paramsInfo"
         data = self._request_json(
             "GET", url, f"Failed to fetch params info for {dsn}", params={"dsn": dsn}
         )
@@ -202,7 +198,7 @@ class AohaiApiClient:
             "addr": addr,
             "keyValue": key_value_list
         }
-        url = f"{BASE_URL}/view/hard/set"
+        url = f"{self.base_url}/view/hard/set"
         data = self._request_json("POST", url, f"Failed to set parameter for {dsn}", json=payload)
 
         if data.get("code") != 200:
@@ -223,7 +219,7 @@ class AohaiApiClient:
             "register": int(register),
             "value": int(value),
         }
-        url = f"{BASE_URL}/view/hard/setOneRegister"
+        url = f"{self.base_url}/view/hard/setOneRegister"
         data = self._request_json("POST", url, f"Failed to set register {register} for {csn}", data=payload)
 
         if data.get("code") != 200:
