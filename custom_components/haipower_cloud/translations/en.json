@@ -11,7 +11,7 @@
           "password": "Password"
         },
         "data_description": {
-          "custom_server_url": "Optional HTTPS origin, e.g. https://cloud.aohaidigitalpower.com"
+          "custom_server_url": "Optional custom HTTPS server address when Custom Server URL is selected."
         }
       },
       "device": {
@@ -34,7 +34,7 @@
           "password": "Password"
         },
         "data_description": {
-          "custom_server_url": "Optional HTTPS origin, e.g. https://cloud.aohaidigitalpower.com"
+          "custom_server_url": "Optional custom HTTPS server address when Custom Server URL is selected."
         }
       },
       "reconfigure": {
@@ -47,7 +47,7 @@
           "password": "Password (optional)"
         },
         "data_description": {
-          "custom_server_url": "Optional HTTPS origin, e.g. https://cloud.aohaidigitalpower.com"
+          "custom_server_url": "Optional custom HTTPS server address when Custom Server URL is selected."
         }
       }
     },
@@ -55,7 +55,7 @@
       "invalid_auth": "Invalid username or password for the selected HaiPower Cloud server.",
       "cannot_connect": "Could not connect to the selected HaiPower Cloud server.",
       "custom_url_required": "Enter a custom HTTPS server URL when Custom Server URL is selected.",
-      "invalid_server_url": "Enter a valid HTTPS server origin (e.g. https://cloud.aohaidigitalpower.com).",
+      "invalid_server_url": "Enter a valid HTTPS server address using a secure HTTPS scheme.",
       "no_devices_found": "No solar inverters found associated with this account.",
       "unknown": "Unexpected error occurred during authentication."
     },
