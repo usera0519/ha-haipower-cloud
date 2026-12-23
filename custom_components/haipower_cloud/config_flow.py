@@ -49,6 +49,9 @@ class AohaiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._password = None
         self._server_url = DEFAULT_SERVER_URL
         self._devices = []
+        self._target_entry: config_entries.ConfigEntry | None = None
+        self._custom_next_step = "user"
+        self._custom_abort_reason = "reauth_successful"
 
     @staticmethod
     def _build_auth_schema(
@@ -56,21 +59,16 @@ class AohaiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         default_username: str = "",
         require_password: bool = True,
     ) -> vol.Schema:
-        """Build schema with region dropdown, optional custom HTTPS URL, and credentials."""
-        if default_server in SERVER_REGION_CHOICES and default_server != SERVER_OPTION_CUSTOM:
-            server_choice = default_server
-            custom_default = ""
-        else:
-            server_choice = SERVER_OPTION_CUSTOM
-            custom_default = default_server or ""
+        """Build login schema with Server dropdown and credentials (no custom box until chosen)."""
+        server_choice = (
+            default_server
+            if default_server in SERVER_REGION_CHOICES and default_server != SERVER_OPTION_CUSTOM
+            else SERVER_OPTION_CUSTOM
+        )
 
         fields: dict[Any, Any] = {
             vol.Required(CONF_SERVER_URL, default=server_choice): vol.In(SERVER_REGION_CHOICES),
         }
-        if custom_default:
-            fields[vol.Optional(CONF_CUSTOM_SERVER_URL, default=custom_default)] = str
-        else:
-            fields[vol.Optional(CONF_CUSTOM_SERVER_URL)] = str
 
         if default_username:
             fields[vol.Required(CONF_USERNAME, default=default_username)] = str
@@ -110,20 +108,54 @@ class AohaiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             await self.hass.async_add_executor_job(client.close)
         return True, None
 
+    async def _async_finish_entry_update(
+        self,
+        entry: config_entries.ConfigEntry,
+        resolved_url: str,
+        username: str,
+        password: str,
+        abort_reason: str,
+    ) -> config_entries.ConfigFlowResult:
+        """Persist updated server/credentials and reload entry after wrong-account check."""
+        expected_dsn = entry.data.get(CONF_DSN)
+        if expected_dsn and not any(d.get("dsn") == expected_dsn for d in self._devices):
+            return self.async_abort(reason="wrong_account")
+
+        updates = {
+            CONF_SERVER_URL: self._server_url or resolved_url,
+            CONF_USERNAME: username,
+            CONF_PASSWORD: password,
+        }
+        if hasattr(self, "async_update_reload_and_abort"):
+            return self.async_update_reload_and_abort(
+                entry,
+                data_updates=updates,
+                reason=abort_reason,
+            )
+        self.hass.config_entries.async_update_entry(
+            entry,
+            data={**entry.data, **updates},
+        )
+        await self.hass.config_entries.async_reload(entry.entry_id)
+        return self.async_abort(reason=abort_reason)
+
     async def async_step_user(self, user_input=None):
         """Handle the initial user login step."""
         errors = {}
 
         if user_input is not None:
-            resolved_url, url_error = resolve_server_url(
-                user_input.get(CONF_SERVER_URL, DEFAULT_SERVER_URL),
-                user_input.get(CONF_CUSTOM_SERVER_URL),
-            )
+            server_choice = user_input.get(CONF_SERVER_URL, DEFAULT_SERVER_URL)
             self._username = user_input[CONF_USERNAME].strip()
             self._password = user_input[CONF_PASSWORD]
 
+            if server_choice == SERVER_OPTION_CUSTOM:
+                self._target_entry = None
+                self._custom_next_step = "user"
+                return await self.async_step_custom_server()
+
+            resolved_url, url_error = resolve_server_url(server_choice)
             if url_error:
-                errors[CONF_CUSTOM_SERVER_URL] = url_error
+                errors["base"] = url_error
             else:
                 self._server_url = resolved_url
                 _, error = await self._async_authenticate(
@@ -137,16 +169,65 @@ class AohaiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     return await self.async_step_device()
 
         schema = self._build_auth_schema(
-            default_server=(
-                user_input.get(CONF_CUSTOM_SERVER_URL) or user_input.get(CONF_SERVER_URL, DEFAULT_SERVER_URL)
-                if user_input and user_input.get(CONF_SERVER_URL) == SERVER_OPTION_CUSTOM
-                else (user_input.get(CONF_SERVER_URL, DEFAULT_SERVER_URL) if user_input else DEFAULT_SERVER_URL)
-            ),
+            default_server=user_input.get(CONF_SERVER_URL, DEFAULT_SERVER_URL) if user_input else DEFAULT_SERVER_URL,
             default_username=user_input.get(CONF_USERNAME, "") if user_input else "",
             require_password=True,
         )
 
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
+
+    async def async_step_custom_server(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Prompt for custom HTTPS server URL only when Custom Server URL was selected."""
+        errors: dict[str, str] = {}
+        existing_server = (
+            self._target_entry.data.get(CONF_SERVER_URL, "")
+            if self._target_entry is not None
+            else ""
+        )
+        default_custom = (
+            existing_server
+            if existing_server and existing_server not in SERVER_REGION_CHOICES
+            else ""
+        )
+
+        if user_input is not None:
+            custom_raw = user_input.get(CONF_CUSTOM_SERVER_URL, "")
+            default_custom = custom_raw
+            resolved_url, url_error = resolve_server_url(SERVER_OPTION_CUSTOM, custom_raw)
+            if url_error:
+                errors[CONF_CUSTOM_SERVER_URL] = url_error
+            else:
+                self._server_url = resolved_url
+                _, error = await self._async_authenticate(
+                    self._username or "",
+                    self._password or "",
+                    server_url=resolved_url,
+                    fetch_devices=True,
+                )
+                if error:
+                    errors["base"] = error
+                elif not self._devices:
+                    errors["base"] = "no_devices_found"
+                elif self._target_entry is not None:
+                    return await self._async_finish_entry_update(
+                        self._target_entry,
+                        resolved_url,
+                        self._username or "",
+                        self._password or "",
+                        self._custom_abort_reason,
+                    )
+                else:
+                    return await self.async_step_device()
+
+        field_key = (
+            vol.Required(CONF_CUSTOM_SERVER_URL, default=default_custom)
+            if default_custom
+            else vol.Required(CONF_CUSTOM_SERVER_URL)
+        )
+        schema = vol.Schema({field_key: str})
+        return self.async_show_form(step_id="custom_server", data_schema=schema, errors=errors)
 
     async def async_step_device(self, user_input=None):
         """Handle device selection, model profile, and custom naming."""
@@ -223,47 +304,33 @@ class AohaiConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         if user_input is not None:
             server_choice = user_input.get(CONF_SERVER_URL, current_server)
-            resolved_url, url_error = resolve_server_url(
-                server_choice, user_input.get(CONF_CUSTOM_SERVER_URL)
-            )
             new_username = user_input.get(CONF_USERNAME, current_username).strip()
             entered_password = user_input.get(CONF_PASSWORD)
             new_password = entered_password if entered_password else current_password
 
-            if url_error:
-                errors[CONF_CUSTOM_SERVER_URL] = url_error
-            elif not new_password:
+            if not new_password:
                 errors["base"] = "invalid_auth"
+            elif server_choice == SERVER_OPTION_CUSTOM:
+                self._target_entry = entry
+                self._username = new_username
+                self._password = new_password
+                self._custom_next_step = step_id
+                self._custom_abort_reason = abort_reason
+                return await self.async_step_custom_server()
             else:
-                _, error = await self._async_authenticate(
-                    new_username, new_password, server_url=resolved_url, fetch_devices=True
-                )
-                if error:
-                    errors["base"] = error
+                resolved_url, url_error = resolve_server_url(server_choice)
+                if url_error:
+                    errors["base"] = url_error
                 else:
-                    expected_dsn = entry.data.get(CONF_DSN)
-                    if expected_dsn and not any(
-                        d.get("dsn") == expected_dsn for d in self._devices
-                    ):
-                        return self.async_abort(reason="wrong_account")
-
-                    updates = {
-                        CONF_SERVER_URL: self._server_url or resolved_url,
-                        CONF_USERNAME: new_username,
-                        CONF_PASSWORD: new_password,
-                    }
-                    if hasattr(self, "async_update_reload_and_abort"):
-                        return self.async_update_reload_and_abort(
-                            entry,
-                            data_updates=updates,
-                            reason=abort_reason,
-                        )
-                    self.hass.config_entries.async_update_entry(
-                        entry,
-                        data={**entry.data, **updates},
+                    _, error = await self._async_authenticate(
+                        new_username, new_password, server_url=resolved_url, fetch_devices=True
                     )
-                    await self.hass.config_entries.async_reload(entry.entry_id)
-                    return self.async_abort(reason=abort_reason)
+                    if error:
+                        errors["base"] = error
+                    else:
+                        return await self._async_finish_entry_update(
+                            entry, resolved_url, new_username, new_password, abort_reason
+                        )
 
         schema = self._build_auth_schema(
             default_server=current_server,

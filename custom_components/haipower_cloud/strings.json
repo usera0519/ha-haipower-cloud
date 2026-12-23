@@ -3,15 +3,21 @@
     "step": {
       "user": {
         "title": "HaiPower Cloud - Account Login",
-        "description": "Select your HaiPower Cloud regional server (or choose Custom Server URL) and enter your account credentials.",
+        "description": "Select your HaiPower Cloud server and enter your account credentials.",
         "data": {
-          "server_url": "Cloud Server / Region",
-          "custom_server_url": "Custom Server URL (only if Custom is selected)",
+          "server_url": "Server",
           "username": "Email / Username",
           "password": "Password"
+        }
+      },
+      "custom_server": {
+        "title": "HaiPower Cloud - Custom Server",
+        "description": "Enter your custom HaiPower Cloud HTTPS server address.",
+        "data": {
+          "custom_server_url": "Server URL"
         },
         "data_description": {
-          "custom_server_url": "Optional custom HTTPS server address when Custom Server URL is selected."
+          "custom_server_url": "Must use a valid HTTPS server address."
         }
       },
       "device": {
@@ -26,35 +32,27 @@
       },
       "reauth_confirm": {
         "title": "Reauthenticate HaiPower Cloud",
-        "description": "Authentication failed for {username}. Verify the cloud server and enter your updated password.",
+        "description": "Authentication failed for {username}. Verify the server and enter your updated password.",
         "data": {
-          "server_url": "Cloud Server / Region",
-          "custom_server_url": "Custom Server URL (only if Custom is selected)",
+          "server_url": "Server",
           "username": "Email / Username",
           "password": "Password"
-        },
-        "data_description": {
-          "custom_server_url": "Optional custom HTTPS server address when Custom Server URL is selected."
         }
       },
       "reconfigure": {
         "title": "Reconfigure HaiPower Cloud",
-        "description": "Update the HaiPower Cloud server region, custom URL, or credentials for {username}. Leave password blank to keep the existing password.",
+        "description": "Update the HaiPower Cloud server or credentials for {username}. Leave password blank to keep the existing password.",
         "data": {
-          "server_url": "Cloud Server / Region",
-          "custom_server_url": "Custom Server URL (only if Custom is selected)",
+          "server_url": "Server",
           "username": "Email / Username",
           "password": "Password (optional)"
-        },
-        "data_description": {
-          "custom_server_url": "Optional custom HTTPS server address when Custom Server URL is selected."
         }
       }
     },
     "error": {
       "invalid_auth": "Invalid username or password for the selected HaiPower Cloud server.",
       "cannot_connect": "Could not connect to the selected HaiPower Cloud server.",
-      "custom_url_required": "Enter a custom HTTPS server URL when Custom Server URL is selected.",
+      "custom_url_required": "Enter a custom HTTPS server address.",
       "invalid_server_url": "Enter a valid HTTPS server address using a secure HTTPS scheme.",
       "no_devices_found": "No solar inverters found associated with this account.",
       "unknown": "Unexpected error occurred during authentication."
