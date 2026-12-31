@@ -4,11 +4,11 @@
 
 # HaiPower Cloud - Sandisolar / Aohai Solar Inverter Integration for Home Assistant
 
-[![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/default)
+[![hacs_badge](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://github.com/hacs/default)
 [![Home Assistant](https://img.shields.io/badge/Home--Assistant-2024.11+-blue.svg)](https://www.home-assistant.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-A comprehensive Home Assistant custom integration for **Sandisolar** and compatible **Aohai HiPower / HaiPower** solar hybrid inverters connected to the `eu.aohaidigitalpower.com` cloud platform.
+A comprehensive Home Assistant integration (available in **HACS**) for **Sandisolar** and compatible **Aohai HiPower / HaiPower** solar hybrid inverters connected to the Aohai / HaiPower Cloud platform (`eu.aohaidigitalpower.com`, `cloud.aohaidigitalpower.com`, `energy.genusinnovation.com`, or custom HTTPS endpoints).
 
 ---
 
@@ -81,8 +81,8 @@ Based on an engineering analysis of 18 technical manuals, the HaiPower Cloud pla
 
 ## ⚡ Key Capabilities
 
-* **100% Cloud-Native:** Works via Wi-Fi logger directly through `eu.aohaidigitalpower.com`. No Modbus RS485 converter or custom hardware required.
-* **Automatic Captcha Resolution:** Authentication verification tokens are decoded automatically in the background—no manual captcha input.
+* **100% Cloud-Native with Multi-Region Support:** Works via Wi-Fi logger across **Europe** (`eu.aohaidigitalpower.com`), **Global / Asia & Africa** (`cloud.aohaidigitalpower.com`), **India - Genus Innovation** (`energy.genusinnovation.com`), or a **Custom HTTPS Server URL** — no Modbus RS485 converter or custom hardware required.
+* **Official Mobile App Authentication:** Connects through the official `/auth/appLogin` mobile API endpoint (no manual web CAPTCHA entry), with proactive token refresh, automatic `Reauth` prompts on credential errors, and `Reconfigure` support to switch servers or credentials anytime.
 * **Model Profile & Entity Exposure Modes:**
   * **Auto-Detect Model (Recommended):** Inspects the inverter hardware type string reported by the cloud (e.g. `AO-6KSL-G3`, `SD-PRO-EU 6.5K`, `HSC-6K1P-BL`) and automatically selects the optimal profile. Unrecognized models safely fall back to **Read-Only Mode** (sensors only, no configuration writes) and log a warning so the model can be reported.
   * **Manual Group Selection:** Manually pick any of the 6 functional groups.
@@ -105,13 +105,15 @@ Based on an engineering analysis of 18 technical manuals, the HaiPower Cloud pla
 ## 📦 Installation
 
 ### Method 1: Via HACS (Recommended)
-1. Open Home Assistant $\rightarrow$ **HACS** $\rightarrow$ **Integrations**.
-2. Click the top-right menu and choose **Custom repositories**.
-3. Add `https://github.com/usera0519/ha-haipower-cloud` with category **Integration**.
-4. Click **Download**, then restart Home Assistant.
+
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=usera0519&repository=ha-haipower-cloud&category=integration)
+
+1. Open Home Assistant → **HACS** (or click the **Open HACS** badge above).
+2. Search for **HaiPower Cloud**.
+3. Click **Download**, then restart Home Assistant.
 
 ### Method 2: Manual Installation
-1. Download `ha-haipower-cloud.zip` from the latest release.
+1. Download `ha-haipower-cloud.zip` from the [latest release](https://github.com/usera0519/ha-haipower-cloud/releases/latest).
 2. Unpack into your Home Assistant directory under:
    ```text
    /config/custom_components/haipower_cloud/
@@ -120,17 +122,17 @@ Based on an engineering analysis of 18 technical manuals, the HaiPower Cloud pla
 
 ---
 
-## ⚙️ Configuration & Options
+## ⚙️ Configuration, Reconfiguration & Options
 
-1. In Home Assistant, go to **Settings** $\rightarrow$ **Devices & Services** $\rightarrow$ **Add Integration**.
+1. In Home Assistant, go to **Settings** → **Devices & Services** → **Add Integration**.
 2. Search for **HaiPower Cloud**.
-3. Enter your account email and password for `eu.aohaidigitalpower.com`.
-4. In the setup dialog:
+3. Choose your **Server** (`Europe`, `Global / Asia & Africa`, `India - Genus Innovation`, or `Custom Server URL` to enter a custom HTTPS host) and enter your HaiPower account email/username and password.
+4. In the device setup step:
    * Select your inverter (DSN).
    * Customize the device name.
    * Choose your **Model Profile / Entity Mode** (`Auto-Detect Model`, specific inverter family, `Read-Only Mode`, `Full Mode`, or `Basic Mode`).
    * Set your preferred cloud polling interval (10–300s, default: 30s).
-5. To change settings later (switch profile or adjust polling interval), click **Configure** on the HaiPower Cloud integration card.
+5. To switch profile or adjust the polling interval later, click **Configure** on the HaiPower Cloud integration card. To change your regional server, custom URL, or account credentials, open the card menu (`⋮`) → **Reconfigure**.
 
 ---
 
